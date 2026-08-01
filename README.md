@@ -44,12 +44,7 @@
 
 ### 下载安装
 
-**方式一：直接运行（推荐）**
-1. 下载 `SkillSync-1.1.0-win-x64.zip`
-2. 解压到任意目录
-3. 双击 `SkillSync.exe` 启动
-
-**方式二：从源码运行**
+**方式：从源码运行**
 ```bash
 git clone https://github.com/yourname/skill-sync.git
 cd skill-sync
