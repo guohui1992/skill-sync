@@ -178,7 +178,7 @@ skill-sync/
 - 左侧 Agent 列表右键菜单新增「导入 Skill 包」选项
 - 自动验证 ZIP 内容（必须包含 SKILL.md）
 - 支持强制覆盖已存在的同名 Skill
-- 顶部标题栏新增 GitHub 项目链接
+- 顶部标题栏新增 GitHub / Gitee 项目链接
 - 关于弹窗新增版权归属 © 2026 疾风浴雪
 
 ---
