@@ -33,6 +33,32 @@ export interface SyncResult {
   error?: string
 }
 
+// Skill 包导入相关类型
+export interface ImportedSkillInfo {
+  name: string
+  description: string
+  entryPath: string
+  fullPath: string
+}
+
+export interface ImportSkillPackageResult {
+  success: boolean
+  canceled?: boolean
+  error?: string
+  skills?: ImportedSkillInfo[]
+  agentId?: string
+  agentName?: string
+  agentSkillRoot?: string
+  conflicts?: string[]
+  zipPath?: string
+}
+
+export interface ExecuteSkillImportResult {
+  success: boolean
+  error?: string
+  results?: Array<{ name: string; success: boolean; conflict?: boolean; error?: string }>
+}
+
 // Electron API 接口声明
 declare global {
   interface Window {
@@ -47,6 +73,8 @@ declare global {
       openSkillPath: (fullPath: string) => void
       exportConfig: () => Promise<string | null>
       importConfig: () => Promise<AppConfig | { error: string } | null>
+      importSkillPackage: (agentId: string) => Promise<ImportSkillPackageResult>
+      executeSkillImport: (data: { agentId: string; skillPaths: string[]; zipPath: string; force: boolean }) => Promise<ExecuteSkillImportResult>
       getLanguage: () => Promise<Language>
       setLanguage: (lang: Language) => Promise<{ success: boolean }>
       onMenuAction: (callback: (action: string) => void) => void

@@ -1,6 +1,6 @@
 {
   "name": "skill-sync",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "本地 Skill 管理与跨 Agent 同步工具",
   "main": "dist-electron/main/index.js",
   "scripts": {
@@ -29,6 +29,7 @@
     "vite-plugin-electron-renderer": "^0.14.5"
   },
   "dependencies": {
+    "adm-zip": "^0.6.0",
     "electron-log": "^5.1.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
@@ -36,6 +37,7 @@
   "build": {
     "appId": "com.skillsync.app",
     "productName": "SkillSync",
+    "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "release"
     },
@@ -43,7 +45,9 @@
       "target": [
         {
           "target": "dir",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },

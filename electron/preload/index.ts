@@ -24,6 +24,11 @@ const api = {
   exportConfig: () => ipcRenderer.invoke('export-config'),
   importConfig: () => ipcRenderer.invoke('import-config'),
 
+  // Skill 包导入
+  importSkillPackage: (agentId: string) => ipcRenderer.invoke('import-skill-package', agentId),
+  executeSkillImport: (data: { agentId: string; skillPaths: string[]; zipPath: string; force: boolean }) =>
+    ipcRenderer.invoke('execute-skill-import', data),
+
   // 语言与菜单
   getLanguage: () => ipcRenderer.invoke('get-language'),
   setLanguage: (lang: string) => ipcRenderer.invoke('set-language', lang),

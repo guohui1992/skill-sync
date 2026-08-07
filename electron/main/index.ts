@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, Menu } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import log from 'electron-log'
+import AdmZip from 'adm-zip'
 
 // 配置日志
 log.transports.file.level = 'info'
@@ -154,56 +155,61 @@ function saveCache(skills: Skill[]) {
 function parseSkillMarkdown(filePath: string): { name: string; description: string } {
   try {
     const content = fs.readFileSync(filePath, 'utf-8')
-    const lines = content.split('\n')
-
-    let name = ''
-    let description = ''
-
-    // 尝试从文件开头解析标题（# Title 或 title: xxx）
-    for (const line of lines.slice(0, 20)) {
-      const titleMatch = line.match(/^#\s+(.+)/)
-      if (titleMatch) {
-        name = titleMatch[1].trim()
-        break
-      }
-      const titleFieldMatch = line.match(/^title:\s*"(.+)"/i)
-      if (titleFieldMatch) {
-        name = titleFieldMatch[1].trim()
-        break
-      }
-      const titleFieldMatch2 = line.match(/^title:\s*(.+)/i)
-      if (titleFieldMatch2 && !name) {
-        name = titleFieldMatch2[1].trim()
-        break
-      }
-    }
-
-    // 如果没有找到标题，使用目录名
-    if (!name) {
-      name = path.basename(path.dirname(filePath))
-    }
-
-    // 尝试提取描述（前几行非标题内容）
-    const descLines: string[] = []
-    let foundTitle = false
-    for (const line of lines) {
-      if (foundTitle && descLines.length < 3) {
-        const trimmed = line.replace(/^#+\s*/, '').trim()
-        if (trimmed && !trimmed.startsWith('-') && !trimmed.startsWith('*')) {
-          descLines.push(trimmed)
-        }
-      }
-      if (line.match(/^#\s+.+/)) {
-        foundTitle = true
-      }
-    }
-    description = descLines.join(' ').slice(0, 200)
-
-    return { name, description }
+    return parseImportedSkillMarkdown(content, path.basename(path.dirname(filePath)))
   } catch (error) {
     log.error('Failed to parse SKILL.md:', error)
     return { name: path.basename(path.dirname(filePath)), description: '' }
   }
+}
+
+// 解析导入的 SKILL.md 内容（不依赖文件系统）
+function parseImportedSkillMarkdown(content: string, fallbackName: string): { name: string; description: string } {
+  const lines = content.split('\n')
+
+  let name = ''
+  let description = ''
+
+  // 尝试从文件开头解析标题（# Title 或 title: xxx）
+  for (const line of lines.slice(0, 20)) {
+    const titleMatch = line.match(/^#\s+(.+)/)
+    if (titleMatch) {
+      name = titleMatch[1].trim()
+      break
+    }
+    const titleFieldMatch = line.match(/^title:\s*"(.+)"/i)
+    if (titleFieldMatch) {
+      name = titleFieldMatch[1].trim()
+      break
+    }
+    const titleFieldMatch2 = line.match(/^title:\s*(.+)/i)
+    if (titleFieldMatch2 && !name) {
+      name = titleFieldMatch2[1].trim()
+      break
+    }
+  }
+
+  // 如果没有找到标题，使用目录名
+  if (!name) {
+    name = fallbackName
+  }
+
+  // 尝试提取描述（前几行非标题内容）
+  const descLines: string[] = []
+  let foundTitle = false
+  for (const line of lines) {
+    if (foundTitle && descLines.length < 3) {
+      const trimmed = line.replace(/^#+\s*/, '').trim()
+      if (trimmed && !trimmed.startsWith('-') && !trimmed.startsWith('*')) {
+        descLines.push(trimmed)
+      }
+    }
+    if (line.match(/^#\s+.+/)) {
+      foundTitle = true
+    }
+  }
+  description = descLines.join(' ').slice(0, 200)
+
+  return { name, description }
 }
 
 // 递归扫描 skill 目录
@@ -472,8 +478,8 @@ function buildMenu(lang: Language): Menu {
               title: 'SkillSync',
               message: 'SkillSync',
               detail: lang === 'zh-CN'
-                ? '本地 Skill 管理与跨 Agent 同步工具\n版本 1.0.0'
-                : 'Local Skill manager & cross-agent sync tool\nVersion 1.0.0'
+                ? '本地 Skill 管理与跨 Agent 同步工具\n版本 1.2.0\n\n© 2026 疾风浴雪'
+                : 'Local Skill manager & cross-agent sync tool\nVersion 1.2.0\n\n© 2026 疾风浴雪'
             })
           }
         },
@@ -645,6 +651,182 @@ function registerIpcHandlers() {
       return importedConfig
     } catch (error) {
       return { error: String(error) }
+    }
+  })
+
+  // 导入 Skill 包（ZIP）
+  ipcMain.handle('import-skill-package', async (_event, agentId: string) => {
+    log.info('import-skill-package called with agentId:', agentId)
+    const config = loadConfig()
+    const targetAgent = config.agents.find(a => a.id === agentId)
+    if (!targetAgent) {
+      log.error('Agent not found:', agentId)
+      return { success: false, error: 'Agent 不存在' }
+    }
+    log.info('Target agent:', targetAgent.name, 'path:', targetAgent.skillRootPath)
+
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      filters: [{ name: 'ZIP', extensions: ['zip'] }],
+      properties: ['openFile']
+    })
+    if (result.canceled || !result.filePaths[0]) {
+      log.info('Dialog canceled')
+      return { canceled: true }
+    }
+
+    const zipPath = result.filePaths[0]
+    log.info('Selected ZIP path:', zipPath)
+
+    try {
+      const zip = new AdmZip(zipPath)
+      const zipEntries = zip.getEntries()
+      log.info('ZIP entries count:', zipEntries.length)
+
+      // 列出所有条目用于调试
+      zipEntries.forEach((e, i) => {
+        log.info(`Entry ${i}: ${e.entryName}, isDir: ${e.isDirectory}`)
+      })
+
+      // 查找所有包含 SKILL.md 的目录（skill 目录）
+      const skillDirs: Array<{ name: string; description: string; entryPath: string; fullPath: string }> = []
+
+      for (const entry of zipEntries) {
+        if (!entry.isDirectory && entry.entryName.endsWith('SKILL.md')) {
+          // 获取 skill 目录的路径（SKILL.md 的父目录）
+          const skillDirPath = entry.entryName.replace(/\\/g, '/').replace(/\/SKILL\.md$/, '')
+          const skillDirName = skillDirPath.split('/').pop() || ''
+          log.info('Found SKILL.md in skill dir:', skillDirPath, 'name:', skillDirName)
+
+          // 避免重复
+          if (skillDirs.some(s => s.entryPath === skillDirPath)) {
+            continue
+          }
+
+          // 解析 SKILL.md 获取名称和描述
+          const content = entry.getData().toString('utf-8')
+          const { name } = parseImportedSkillMarkdown(content, skillDirName)
+
+          skillDirs.push({
+            name,
+            description: '', // 预览时不需要描述
+            entryPath: skillDirPath,
+            fullPath: skillDirPath
+          })
+        }
+      }
+
+      log.info('Found skill dirs:', skillDirs.length, skillDirs)
+
+      if (skillDirs.length === 0) {
+        return { success: false, error: 'ZIP 中未找到有效的 Skill（缺少 SKILL.md）' }
+      }
+
+      // 检查目标目录中已存在的 skill（用于冲突检测）
+      const existingSkills = scanSkillsForAgent(targetAgent)
+      log.info('Existing skills in target agent:', existingSkills.length)
+      const conflictSkills = skillDirs.filter(s =>
+        existingSkills.some(e => e.relativePath === s.entryPath || e.name === s.name)
+      )
+      log.info('Conflicts:', conflictSkills.map(s => s.name))
+
+      return {
+        success: true,
+        skills: skillDirs,
+        agentId,
+        agentName: targetAgent.name,
+        agentSkillRoot: targetAgent.skillRootPath,
+        conflicts: conflictSkills.map(s => s.name),
+        canceled: false,
+        zipPath  // 关键：需要返回这个
+      }
+    } catch (error) {
+      log.error('Failed to import skill package:', error)
+      return { success: false, error: String(error) }
+    }
+  })
+
+  // 执行 Skill 包导入
+  ipcMain.handle('execute-skill-import', async (_event, data: {
+    agentId: string
+    skillPaths: string[]
+    zipPath: string
+    force: boolean
+  }) => {
+    const { agentId, skillPaths, zipPath, force } = data
+    log.info('execute-skill-import called:', { agentId, skillPaths, zipPath, force })
+    const config = loadConfig()
+    const targetAgent = config.agents.find(a => a.id === agentId)
+    if (!targetAgent) {
+      log.error('Agent not found:', agentId)
+      return { success: false, error: 'Agent 不存在' }
+    }
+
+    try {
+      const zip = new AdmZip(zipPath)
+      log.info('ZIP opened successfully')
+      const results: Array<{ name: string; success: boolean; conflict?: boolean; error?: string }> = []
+
+      for (const skillPath of skillPaths) {
+        log.info('Processing skill path:', skillPath)
+        const targetPath = path.join(targetAgent.skillRootPath, skillPath)
+        log.info('Target path:', targetPath)
+
+        // 检查目标是否已存在
+        if (fs.existsSync(targetPath) && !force) {
+          log.info('Target exists, marking as conflict')
+          results.push({ name: path.basename(skillPath), success: false, conflict: true })
+          continue
+        }
+
+        // 解压 skill 目录
+        const zipEntryPrefix = skillPath.replace(/\\/g, '/')
+        const entries = zip.getEntries().filter(e =>
+          e.entryName.startsWith(zipEntryPrefix + '/') || e.entryName === zipEntryPrefix
+        )
+        log.info('Matching ZIP entries:', entries.length)
+        entries.forEach(e => log.info('  -', e.entryName, 'isDir:', e.isDirectory))
+
+        // 确保目标父目录存在
+        const targetParent = path.dirname(targetPath)
+        if (!fs.existsSync(targetParent)) {
+          log.info('Creating parent dir:', targetParent)
+          fs.mkdirSync(targetParent, { recursive: true })
+        }
+
+        // 删除已存在的目标（如果是强制覆盖）
+        if (fs.existsSync(targetPath)) {
+          log.info('Removing existing target:', targetPath)
+          fs.rmSync(targetPath, { recursive: true })
+        }
+
+        // 创建目标目录
+        fs.mkdirSync(targetPath, { recursive: true })
+
+        // 解压文件
+        for (const entry of entries) {
+          if (entry.isDirectory) continue
+          const relativePath = entry.entryName.substring(zipEntryPrefix.length + 1)
+          if (!relativePath) continue
+          const destPath = path.join(targetPath, relativePath)
+          const destDir = path.dirname(destPath)
+          if (!fs.existsSync(destDir)) {
+            fs.mkdirSync(destDir, { recursive: true })
+          }
+          fs.writeFileSync(destPath, entry.getData())
+          log.info('Wrote file:', destPath)
+        }
+
+        results.push({ name: path.basename(skillPath), success: true })
+      }
+
+      // 重新扫描该 agent 的 skills
+      const updatedSkills = scanAllSkills(config.agents)
+      saveCache(updatedSkills)
+
+      return { success: true, results }
+    } catch (error) {
+      log.error('Failed to execute skill import:', error)
+      return { success: false, error: String(error) }
     }
   })
 }
