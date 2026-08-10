@@ -52,7 +52,7 @@
 
 **方式：从源码运行**
 ```bash
-git clone https://github.com/yourname/skill-sync.git
+git clone https://github.com/guohui1992/skill-sync.git
 cd skill-sync
 npm install
 npm run dev
@@ -83,7 +83,8 @@ npm run build
 
 ### 管理 Agent
 - **编辑**：鼠标悬停在 Agent 条目上，点击出现的编辑图标
-- **删除**：仅支持删除自定义 Agent，内置 Agent 不可删除
+- **删除**：仅支持删除自定义 Agent，内置 Agent 不可直接删除
+- **永久删除内置 Agent**：通过导入配置实现 — 导出配置后手动删除内置 Agent 条目，再导入配置即可；重启后该内置 Agent 不会恢复
 - **路径**：Agent 配置中的路径为该 Agent 的 Skill 根目录，应用会递归扫描其下所有含 `SKILL.md` 的子目录
 - **导入 Skill 包**：在左侧 Agent 列表右键点击目标 Agent，选择「导入 Skill 包」，然后选择 ZIP 文件
 
@@ -180,6 +181,10 @@ skill-sync/
 - 支持强制覆盖已存在的同名 Skill
 - 顶部标题栏新增 GitHub / Gitee 项目链接
 - 关于弹窗新增版权归属 © 2026 疾风浴雪
+
+### v1.3.0 (2026-08-11)
+- 支持通过导入配置永久删除内置 Agent，重启后不再恢复
+- 新增 `removedBuiltInAgents` 字段记录已删除的内置 Agent ID
 
 ---
 

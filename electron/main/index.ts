@@ -55,6 +55,9 @@ const DEFAULT_AGENTS = [
   }
 ]
 
+// 内置 agent ID 集合（用于检测已删除的内置 agent）
+const DEFAULT_AGENT_IDS = new Set(DEFAULT_AGENTS.map(a => a.id))
+
 // 类型定义
 interface Agent {
   id: string
@@ -79,6 +82,8 @@ interface AppConfig {
   agents: Agent[]
   lastScanTime: number | null
   language?: Language
+  // 已删除的内置 agent ID 列表，导入配置时用于持久化
+  removedBuiltInAgents?: string[]
 }
 
 type Language = 'zh-CN' | 'en'
@@ -109,9 +114,10 @@ function loadConfig(): AppConfig {
     if (fs.existsSync(CONFIG_FILE)) {
       const data = fs.readFileSync(CONFIG_FILE, 'utf-8')
       const config = JSON.parse(data)
-      // 合并默认 agent，确保内置 agent 始终存在
+      // 合并默认 agent，确保内置 agent 始终存在（但排除已删除的内置 agent）
       const existingIds = (config.agents || []).map((a: Agent) => a.id)
-      const missingBuiltIn = DEFAULT_AGENTS.filter(a => !existingIds.includes(a.id))
+      const removedIds = new Set(config.removedBuiltInAgents || [])
+      const missingBuiltIn = DEFAULT_AGENTS.filter(a => !existingIds.includes(a.id) && !removedIds.has(a.id))
       return { ...config, agents: [...(config.agents || []), ...missingBuiltIn] }
     }
   } catch (error) {
@@ -120,13 +126,20 @@ function loadConfig(): AppConfig {
   return { agents: DEFAULT_AGENTS, lastScanTime: null }
 }
 
-// 保存配置（保留语言偏好字段，避免其它写入覆盖它）
+// 保存配置（保留语言偏好字段和已删除内置agent列表）
 function saveConfig(config: AppConfig) {
   ensureConfigDir()
   if (!config.language) {
     const raw = readRawConfig()
     if (raw && raw.language) {
       config.language = raw.language
+    }
+  }
+  // 如果没有 removedBuiltInAgents 字段，从原始配置中读取保留
+  if (!config.removedBuiltInAgents) {
+    const raw = readRawConfig()
+    if (raw && raw.removedBuiltInAgents) {
+      config.removedBuiltInAgents = raw.removedBuiltInAgents
     }
   }
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8')
@@ -647,6 +660,28 @@ function registerIpcHandlers() {
     try {
       const data = fs.readFileSync(result.filePaths[0], 'utf-8')
       const importedConfig = JSON.parse(data) as AppConfig
+
+      // 检测被删除的内置 agent
+      const currentConfig = loadConfig()
+      const currentAgentIds = new Set(currentConfig.agents.map(a => a.id))
+      const importedAgentIds = new Set((importedConfig.agents || []).map((a: Agent) => a.id))
+
+      // 找出当前配置中存在但导入配置中被删除的内置 agent
+      const removedBuiltIn: string[] = []
+      for (const id of currentAgentIds) {
+        if (DEFAULT_AGENT_IDS.has(id) && !importedAgentIds.has(id)) {
+          removedBuiltIn.push(id)
+        }
+      }
+
+      // 将已删除的内置 agent 记录到导入配置中
+      if (removedBuiltIn.length > 0) {
+        importedConfig.removedBuiltInAgents = [
+          ...(importedConfig.removedBuiltInAgents || []),
+          ...removedBuiltIn.filter(id => !(importedConfig.removedBuiltInAgents || []).includes(id))
+        ]
+      }
+
       saveConfig(importedConfig)
       return importedConfig
     } catch (error) {

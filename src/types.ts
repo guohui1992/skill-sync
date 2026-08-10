@@ -23,6 +23,8 @@ export interface AppConfig {
   agents: Agent[]
   lastScanTime: number | null
   language?: Language
+  // 已删除的内置 agent ID 列表，导入配置时用于持久化
+  removedBuiltInAgents?: string[]
 }
 
 export interface SyncResult {
